@@ -1,0 +1,189 @@
+# @packages/coinmarketcap-client - Документация для ИИ
+
+## Краткое описание
+
+CoinMarketCap API клиент для NestJS с поддержкой TypeScript и полной типобезопасностью. Предоставляет готовый NestJS глобальный модуль для простой интеграции и работы с CoinMarketCap API.
+
+## Архитектура
+
+Пакет предоставляет NestJS глобальный модуль `CoinMarketCapModule` для работы с CoinMarketCap API через HTTP запросы.
+
+## Структура пакета
+
+```
+src/
+├── main/                                 # NestJS модуль
+│   ├── coinmarketcap-client.module.ts    # CoinMarketCapModule - глобальный модуль
+│   └── coinmarketcap-client.service.ts   # CoinMarketCapService - основной сервис
+│
+├── types/                                # TypeScript типы и интерфейсы
+│   ├── module-options.interface.ts       # Опции модуля
+│   └── api-types.ts                      # Типы для API (CMCAsset, CMCCoinInfo, etc.)
+│
+├── utils/                                # Утилиты
+│   └── injection-keys.ts                 # Ключи для DI
+│
+└── index.ts                              # Точка входа - экспорты всех публичных API
+```
+
+## Основные компоненты
+
+### CoinMarketCapModule
+
+NestJS глобальный модуль для регистрации CoinMarketCapService. Поддерживает асинхронную регистрацию:
+- `forRootAsync(options)` - асинхронная конфигурация через useFactory
+- Экспортирует `CoinMarketCapService` глобально
+
+### CoinMarketCapService
+
+Сервис для работы с CoinMarketCap API:
+- Конструктор принимает `CoinMarketCapModuleOptions` через DI
+- `getTopAssets(limit)` - получение списка топ криптовалютных активов
+- `getCoinInfo(symbol)` - получение детальной информации о криптовалюте
+- `getGlobalMetrics()` - получение глобальных метрик криптовалютного рынка
+- `getDominance()` - получение данных о доминации BTC и ETH
+
+### CoinMarketCapModuleOptions
+
+Конфигурация для настройки клиента:
+- `apiKey` - API ключ CoinMarketCap (обязательно)
+- `baseUrl` - базовый URL API (опционально, по умолчанию: https://pro-api.coinmarketcap.com/v1)
+- `timeout` - таймаут запросов в миллисекундах (опционально, по умолчанию: 30000)
+
+### Типы данных
+
+Пакет экспортирует следующие типы:
+- `CMCAsset` - криптовалютный актив (camelCase)
+- `CMCAssetRaw` - сырые данные от API (snake_case)
+- `CMCCoinInfo` - детальная информация о монете
+- `CMCGlobalMetrics` - глобальные метрики рынка
+- `CMCDominance` - данные о доминации BTC/ETH
+
+## Использование
+
+### Создание конфигурации в сервисе
+
+Создайте файл конфигурации в вашем сервисе (например, `services/chat-service/src/configs/coinmarketcap.config.ts`):
+
+```typescript
+// coinmarketcap.config.ts
+import { registerAs } from "@nestjs/config";
+import type { CoinMarketCapModuleOptions } from "@packages/coinmarketcap-client";
+import { EnvVariable } from "src/types/enums";
+
+export type CoinMarketCapConfiguration = CoinMarketCapModuleOptions;
+
+const coinmarketcapConfig = registerAs<CoinMarketCapConfiguration>(
+  "coinmarketcap",
+  (): CoinMarketCapConfiguration => {
+    const apiKey = process.env[EnvVariable.COINMARKETCAP_API_KEY];
+    
+    if (!apiKey) {
+      throw new Error("COINMARKETCAP_API_KEY is required");
+    }
+    
+    return {
+      apiKey,
+      baseUrl: process.env[EnvVariable.COINMARKETCAP_BASE_URL] || "https://pro-api.coinmarketcap.com/v1",
+      timeout: Number(process.env[EnvVariable.COINMARKETCAP_TIMEOUT]) || 30000,
+    };
+  },
+);
+
+export default coinmarketcapConfig;
+```
+
+### Регистрация модуля
+
+```typescript
+// app.module.ts
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { CoinMarketCapModule } from '@packages/coinmarketcap-client';
+import coinmarketcapConfig from 'src/configs/coinmarketcap.config';
+import type { CoinMarketCapConfiguration } from 'src/configs/coinmarketcap.config';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [coinmarketcapConfig],
+    }),
+    CoinMarketCapModule.forRootAsync<[CoinMarketCapConfiguration]>({
+      useFactory: (config: CoinMarketCapConfiguration) => config,
+      inject: [coinmarketcapConfig.KEY],
+      imports: [ConfigModule],
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+### Использование сервиса
+
+```typescript
+// crypto-data.service.ts
+import { Injectable } from '@nestjs/common';
+import { CoinMarketCapService } from '@packages/coinmarketcap-client';
+import type { CMCAsset, CMCCoinInfo, CMCGlobalMetrics, CMCDominance } from '@packages/coinmarketcap-client';
+
+@Injectable()
+export class CryptoDataService {
+  constructor(private readonly coinmarketcap: CoinMarketCapService) {}
+
+  async getTopCryptoAssets(limit: number = 100): Promise<CMCAsset[]> {
+    return await this.coinmarketcap.getTopAssets(limit);
+  }
+
+  async getCryptoInfo(symbol: string): Promise<CMCCoinInfo> {
+    return await this.coinmarketcap.getCoinInfo(symbol);
+  }
+
+  async getMarketMetrics(): Promise<CMCGlobalMetrics> {
+    return await this.coinmarketcap.getGlobalMetrics();
+  }
+
+  async getBTCETHDominance(): Promise<CMCDominance> {
+    return await this.coinmarketcap.getDominance();
+  }
+}
+```
+
+## Переменные окружения
+
+- `COINMARKETCAP_API_KEY` - API ключ CoinMarketCap (обязательно)
+- `COINMARKETCAP_BASE_URL` - Базовый URL API (опционально, по умолчанию: `https://pro-api.coinmarketcap.com/v1`)
+- `COINMARKETCAP_TIMEOUT` - Таймаут запросов в миллисекундах (опционально, по умолчанию: `30000`)
+
+## Экспорты (index.ts)
+
+Пакет экспортирует:
+
+Модули:
+- `CoinMarketCapModule` (default export)
+
+Сервисы:
+- `CoinMarketCapService` (default export)
+
+Типы:
+- `CoinMarketCapModuleOptions` / `CoinMarketCapModuleAsyncOptions`
+- `CMCAsset`, `CMCAssetRaw`, `CMCCoinInfo`, `CMCGlobalMetrics`, `CMCDominance`
+
+## Важные замечания
+
+1. **Конфигурация**: Конфигурация должна создаваться в сервисе, который использует пакет, а не в самом пакете
+2. **Трансформация данных**: Метод `getTopAssets()` автоматически преобразует данные из snake_case в camelCase
+3. **API ключ**: Обязательно, используется для аутентификации в API
+4. **Таймауты**: По умолчанию 30 секунд, можно переопределить в конфигурации
+5. **Обработка ошибок**: Все ошибки логируются через `LoggerService` из `@makebelieve21213-packages/logger`
+
+## Тестирование
+
+Пакет имеет 100% покрытие тестами. Все компоненты протестированы через Jest.
+
+## Зависимости
+
+- `@nestjs/common` - NestJS core
+- `@nestjs/config` - NestJS config (опционально, для async конфигурации)
+- `@makebelieve21213-packages/logger` - Логирование
+- `reflect-metadata` - TypeScript decorators
